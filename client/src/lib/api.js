@@ -1,4 +1,9 @@
-const BASE = import.meta.env.VITE_SERVER_URL || 'http://localhost:4000';
+// Where the API lives. Set VITE_SERVER_URL when the API is deployed separately
+// from the client. Left unset, a dev build talks to the local server and a
+// production build uses the origin it was served from — which is what the
+// single-service deployment (SERVE_CLIENT=true) needs.
+const BASE =
+  import.meta.env.VITE_SERVER_URL?.trim() || (import.meta.env.DEV ? 'http://localhost:4000' : '');
 
 const TOKEN_KEY = 'marketplace.token';
 

@@ -85,17 +85,55 @@ All responses are JSON. Authenticated calls send `Authorization: Bearer <token>`
 | `GET`/`POST`/`DELETE` | `/api/ads`, `/api/ads/mine` | Campaigns; `POST /api/ads/:id/click` records a click |
 | `POST` | `/api/uploads` | Multipart image upload (8 files, 5 MB each) |
 
-## Deploying
+## Hosting it online
 
-`render.yaml` describes both services: the API with a mounted disk (SQLite and
-uploads must survive redeploys) and the client as a static site with a SPA
-rewrite. Set `CLIENT_URL` on the API and `VITE_SERVER_URL` on the client to each
-other's URLs.
+The API is a long-running Node process that writes to disk (SQLite + uploaded
+images), so it needs a host that gives you a **persistent disk**, not a
+serverless/edge platform. Vercel and Netlify can host the client, but not this
+server as written.
 
-Uploads are stored on local disk, which is the one thing to change before this
-takes real traffic — move them to S3, Cloudflare R2 or similar. SQLite is fine for
-a single API instance; `server/db.js` is the only file that needs touching to move
-to Postgres.
+There are two shapes. Both are described by `render.yaml`, which Render picks up
+as a Blueprint — push the repo, then **New → Blueprint** and point it at this
+repo.
+
+**One service (simplest).** The API also serves the built client, so there is one
+URL, no CORS setup and no `VITE_SERVER_URL` to keep in sync:
+
+```yaml
+buildCommand: cd ../client && npm install && npm run build && cd ../server && npm install
+startCommand: node index.js
+envVars:
+  - key: SERVE_CLIENT
+    value: "true"
+```
+
+**Two services (what `render.yaml` ships with).** API as a web service, client as
+a free static site. Point them at each other: `CLIENT_URL` on the API is the
+client's URL (it drives CORS), and `VITE_SERVER_URL` on the client is the API's
+URL. `VITE_SERVER_URL` is read at **build** time, so changing it needs a rebuild,
+not just a restart.
+
+Either way:
+
+- **A disk is required.** `render.yaml` mounts one at `/var/data` with
+  `DATA_DIR=/var/data/db` and `UPLOAD_DIR=/var/data/uploads`. Without it, every
+  deploy wipes the database and all uploaded images. Render's free instances do
+  not support disks, so the API needs a paid instance; free instances also sleep
+  after ~15 minutes idle and take about a minute to wake.
+- **Set `JWT_SECRET`** to a long random string (`render.yaml` has Render generate
+  one). Changing it later signs everyone out.
+- **Node 22.13+** is required for the built-in `node:sqlite`. `server/package.json`
+  declares it in `engines`; set `NODE_VERSION` if your host ignores that.
+- **Seed once, if you want the demo data:** run `npm run seed` in the host's shell.
+  It wipes the database, so never run it against real data.
+
+Other hosts that fit the same shape: Railway, Fly.io, or any small VPS
+(`git pull`, `npm install`, run it under systemd or PM2 behind nginx).
+
+The two things to change before real traffic: move uploads to S3/Cloudflare R2 so
+they are not tied to one disk, and — if you ever need more than one API instance —
+move `server/db.js` to Postgres, since SQLite on a mounted disk assumes a single
+writer.
 
 ## Native app
 
