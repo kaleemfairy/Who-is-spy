@@ -1,19 +1,25 @@
 {
-  "name": "server",
+  "name": "marketplace-server",
   "version": "1.0.0",
-  "description": "",
+  "description": "API for the ReMarket second-hand marketplace",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "node index.js"
+    "dev": "node --watch index.js",
+    "seed": "node seed.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "express": "^5.2.1",
-    "socket.io": "^4.8.3"
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.3.0"
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

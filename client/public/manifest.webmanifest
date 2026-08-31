@@ -1,0 +1,13 @@
+{
+  "name": "ReMarket — buy and sell used things",
+  "short_name": "ReMarket",
+  "description": "Buy and sell used products near you, and advertise your shop and stock.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#1462d6",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

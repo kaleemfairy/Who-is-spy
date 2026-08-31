@@ -1,185 +1,73 @@
-const express = require("express");
-const http = require("http");
-const { Server } = require("socket.io");
-const cors = require("cors");
-const { wordPacks, getRandomWord } = require("./words");
+'use strict';
+
+const path = require('node:path');
+const express = require('express');
+const cors = require('cors');
+
+const { readUser } = require('./lib/auth');
+const { HttpError } = require('./lib/http');
+const uploads = require('./routes/uploads');
+const ads = require('./routes/ads');
+const { seedDatabase, isEmpty, DEMO_PASSWORD } = require('./seed');
 
 const app = express();
-app.use(cors());
+const PORT = process.env.PORT || 4000;
 
-const server = http.createServer(app);
-const CLIENT_URL = process.env.CLIENT_URL || "*";
+// Demo mode: the host has no persistent disk, so the database starts empty on
+// every boot. Refill it with the sample content and tell the client to warn
+// visitors that anything they post is temporary.
+const DEMO_MODE = process.env.DEMO_SEED === 'true';
 
-const io = new Server(server, {
-  cors: { origin: CLIENT_URL, methods: ["GET", "POST"] },
-});
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : true,
+  })
+);
+app.use(express.json({ limit: '1mb' }));
+app.use('/uploads', express.static(uploads.UPLOAD_DIR, { maxAge: '7d' }));
+app.use(readUser);
 
-// roomCode -> { players, host, state, word, spyId, votes, category }
-const rooms = {};
+app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'marketplace-api' }));
 
-function generateCode() {
-  return Math.random().toString(36).substring(2, 7).toUpperCase();
+app.get('/api/config', (_req, res) =>
+  res.json({
+    demoMode: DEMO_MODE,
+    demoLogin: DEMO_MODE ? { email: 'amina@example.com', password: DEMO_PASSWORD } : null,
+    defaultCurrency: process.env.DEFAULT_CURRENCY || 'USD',
+  })
+);
+
+app.use('/api', require('./routes/meta'));
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/listings', require('./routes/listings'));
+app.use('/api/shops', require('./routes/shops'));
+app.use('/api/favorites', require('./routes/favorites'));
+app.use('/api/conversations', require('./routes/messages'));
+app.use('/api/ads', ads.router);
+app.use('/api/uploads', uploads.router);
+
+// Serve the built client when the two are deployed together.
+const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist');
+if (process.env.SERVE_CLIENT === 'true') {
+  app.use(express.static(CLIENT_DIST));
+  app.get(/^(?!\/api|\/uploads).*/, (_req, res) => res.sendFile(path.join(CLIENT_DIST, 'index.html')));
 }
 
-function getRoomPlayers(roomCode) {
-  return rooms[roomCode]?.players || [];
+app.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
+
+app.use((err, _req, res, _next) => {
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err?.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Images must be under 5 MB.' });
+  console.error(err);
+  res.status(500).json({ error: 'Something went wrong on our side.' });
+});
+
+if (DEMO_MODE && isEmpty()) {
+  const summary = seedDatabase();
+  console.log(
+    `[demo] Seeded ${summary.listings} listings across ${summary.shops} shops. `
+    + `Sign in as amina@example.com / ${summary.password}`
+  );
 }
 
-io.on("connection", (socket) => {
-  console.log("connected:", socket.id);
-
-  // Create room
-  socket.on("create_room", ({ name }) => {
-    const code = generateCode();
-    rooms[code] = {
-      players: [{ id: socket.id, name, isHost: true, voted: false }],
-      host: socket.id,
-      state: "lobby", // lobby | playing | voting | result
-      word: null,
-      spyId: null,
-      votes: {},
-      category: null,
-    };
-    socket.join(code);
-    socket.emit("room_created", { code });
-    io.to(code).emit("room_update", rooms[code]);
-  });
-
-  // Join room
-  socket.on("join_room", ({ name, code }) => {
-    const room = rooms[code];
-    if (!room) return socket.emit("error", "Room not found.");
-    if (room.state !== "lobby") return socket.emit("error", "Game already started.");
-    if (room.players.length >= 10) return socket.emit("error", "Room is full.");
-
-    room.players.push({ id: socket.id, name, isHost: false, voted: false });
-    socket.join(code);
-    socket.emit("room_joined", { code });
-    io.to(code).emit("room_update", room);
-  });
-
-  // Start game
-  socket.on("start_game", ({ code, category }) => {
-    const room = rooms[code];
-    if (!room || room.host !== socket.id) return;
-    if (room.players.length < 3) return socket.emit("error", "Need at least 3 players.");
-
-    const word = getRandomWord(category);
-    const spyIndex = Math.floor(Math.random() * room.players.length);
-    const spyId = room.players[spyIndex].id;
-
-    room.state = "playing";
-    room.word = word;
-    room.spyId = spyId;
-    room.category = category;
-    room.votes = {};
-    room.players.forEach((p) => (p.voted = false));
-
-    // Send each player their word (spy gets null)
-    room.players.forEach((player) => {
-      io.to(player.id).emit("game_started", {
-        word: player.id === spyId ? null : word,
-        category,
-        isSpy: player.id === spyId,
-        players: room.players.map((p) => ({ id: p.id, name: p.name })),
-      });
-    });
-
-    io.to(code).emit("room_update", { ...room, word: "hidden", spyId: "hidden" });
-  });
-
-  // Start voting
-  socket.on("start_voting", ({ code }) => {
-    const room = rooms[code];
-    if (!room || room.host !== socket.id) return;
-    room.state = "voting";
-    io.to(code).emit("voting_started", {
-      players: room.players.map((p) => ({ id: p.id, name: p.name })),
-    });
-  });
-
-  // Cast vote
-  socket.on("cast_vote", ({ code, targetId }) => {
-    const room = rooms[code];
-    if (!room || room.state !== "voting") return;
-
-    const voter = room.players.find((p) => p.id === socket.id);
-    if (!voter || voter.voted) return;
-
-    voter.voted = true;
-    room.votes[targetId] = (room.votes[targetId] || 0) + 1;
-
-    const allVoted = room.players.every((p) => p.voted);
-    io.to(code).emit("vote_update", {
-      votedCount: room.players.filter((p) => p.voted).length,
-      total: room.players.length,
-    });
-
-    if (allVoted) {
-      // Find most voted
-      let maxVotes = 0;
-      let eliminatedId = null;
-      for (const [id, count] of Object.entries(room.votes)) {
-        if (count > maxVotes) { maxVotes = count; eliminatedId = id; }
-      }
-
-      const spyCaught = eliminatedId === room.spyId;
-      const spy = room.players.find((p) => p.id === room.spyId);
-      const eliminated = room.players.find((p) => p.id === eliminatedId);
-
-      room.state = "result";
-      io.to(code).emit("game_result", {
-        spyCaught,
-        spyName: spy?.name,
-        eliminatedName: eliminated?.name,
-        word: room.word,
-        votes: room.votes,
-        players: room.players.map((p) => ({ id: p.id, name: p.name })),
-      });
-    }
-  });
-
-  // Reset to lobby
-  socket.on("reset_game", ({ code }) => {
-    const room = rooms[code];
-    if (!room || room.host !== socket.id) return;
-    room.state = "lobby";
-    room.word = null;
-    room.spyId = null;
-    room.votes = {};
-    room.category = null;
-    room.players.forEach((p) => (p.voted = false));
-    io.to(code).emit("room_update", room);
-  });
-
-  // Disconnect
-  socket.on("disconnect", () => {
-    for (const code in rooms) {
-      const room = rooms[code];
-      const idx = room.players.findIndex((p) => p.id === socket.id);
-      if (idx === -1) continue;
-
-      room.players.splice(idx, 1);
-
-      if (room.players.length === 0) {
-        delete rooms[code];
-      } else {
-        // Reassign host if needed
-        if (room.host === socket.id) {
-          room.host = room.players[0].id;
-          room.players[0].isHost = true;
-        }
-        io.to(code).emit("room_update", room);
-        io.to(code).emit("player_left", { name: socket.id });
-      }
-      break;
-    }
-  });
-});
-
-app.get("/categories", (req, res) => {
-  res.json(Object.keys(wordPacks));
-});
-
-const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+app.listen(PORT, () => console.log(`Marketplace API listening on http://localhost:${PORT}`));
