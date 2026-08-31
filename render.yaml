@@ -1,20 +1,38 @@
 services:
   - type: web
-    name: who-is-spy-server
+    name: remarket-api
     runtime: node
     rootDir: server
     buildCommand: npm install
     startCommand: node index.js
+    healthCheckPath: /api/health
+    # SQLite and uploaded images need a persistent disk; without one they are
+    # wiped on every deploy.
+    disk:
+      name: remarket-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
+      - key: DATA_DIR
+        value: /var/data/db
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: JWT_SECRET
+        generateValue: true
       - key: CLIENT_URL
-        value: https://who-is-spy-client.onrender.com
+        value: https://remarket-client.onrender.com
 
   - type: web
-    name: who-is-spy-client
+    name: remarket-client
     runtime: static
     rootDir: client
     buildCommand: npm install && npm run build
     staticPublishPath: dist
+    # The client is a single-page app, so unknown paths must fall back to index.html.
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
     envVars:
       - key: VITE_SERVER_URL
-        value: https://who-is-spy-server.onrender.com
+        value: https://remarket-api.onrender.com
