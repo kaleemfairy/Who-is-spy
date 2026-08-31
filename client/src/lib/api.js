@@ -44,6 +44,7 @@ const query = (params = {}) => {
 };
 
 export const api = {
+  config: () => request('/config'),
   home: () => request('/home'),
   categories: () => request('/categories'),
 

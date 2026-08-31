@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from
 import { useAuth } from '../lib/contexts';
 import { useFavorites } from '../lib/contexts';
 import { api } from '../lib/api';
+import DemoBanner from './DemoBanner';
 
 function SearchField({ className = '' }) {
   const [params] = useSearchParams();
@@ -55,6 +56,7 @@ export default function Layout() {
 
   return (
     <>
+      <DemoBanner />
       <header className="header">
         <div className="container">
           <Link to="/" className="logo">

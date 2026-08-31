@@ -328,6 +328,24 @@ p { margin: 0; }
 .bubble.me { background: var(--brand); color: #fff; border-bottom-right-radius: 4px; align-self: flex-end; }
 .bubble .at { font-size: .68rem; opacity: .7; display: block; margin-top: 3px; }
 
+/* ------------------------------------------------------------ demo banner */
+.demo-banner {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 16px; background: var(--accent-tint); color: #7a4f06;
+  border-bottom: 1px solid var(--border); font-size: .86rem;
+}
+.demo-banner p { flex: 1; }
+.demo-banner code { background: rgba(0, 0, 0, .07); padding: 1px 5px; border-radius: 5px; font-size: .92em; }
+.demo-banner button {
+  border: none; background: none; cursor: pointer; font-size: 18px; line-height: 1;
+  color: inherit; opacity: .65; padding: 2px 4px;
+}
+.demo-banner button:hover { opacity: 1; }
+@media (prefers-color-scheme: dark) {
+  .demo-banner { color: var(--accent); }
+  .demo-banner code { background: rgba(255, 255, 255, .1); }
+}
+
 /* ---------------------------------------------------------------- misc */
 .alert { padding: 11px 14px; border-radius: 10px; font-size: .9rem; font-weight: 550; }
 .alert-error { background: var(--danger-tint); color: var(--danger); }

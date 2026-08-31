@@ -1,12 +1,24 @@
-import { cloneElement, isValidElement, useId } from 'react';
+import { cloneElement, isValidElement, useId, useState } from 'react';
 import { CATEGORY_ART } from '../lib/format';
 import { assetUrl } from '../lib/api';
 
-/** Category artwork stands in wherever a listing has no uploaded photo. */
+/** Category artwork stands in wherever a listing has no usable photo. */
 export function Thumb({ src, category, className = 'thumb', alt = '' }) {
   const [icon, color] = CATEGORY_ART[category] || CATEGORY_ART.other;
-  if (src && !src.startsWith('/placeholder/')) {
-    return <img className={className} src={assetUrl(src)} alt={alt} loading="lazy" />;
+  const [broken, setBroken] = useState(false);
+
+  // An uploaded image can go missing — a host with no persistent disk loses
+  // them on restart — so a failed load falls back to the category art.
+  if (src && !src.startsWith('/placeholder/') && !broken) {
+    return (
+      <img
+        className={className}
+        src={assetUrl(src)}
+        alt={alt}
+        loading="lazy"
+        onError={() => setBroken(true)}
+      />
+    );
   }
   return (
     <div

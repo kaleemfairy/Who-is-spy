@@ -1,38 +1,27 @@
+# Free demo deployment: one service builds the web app and serves it alongside
+# the API, so there is a single URL and no CORS to configure.
+#
+# Render's free instances have no persistent disk, so the SQLite database and
+# any uploaded photos are lost whenever the service restarts or redeploys.
+# DEMO_SEED refills the sample content on boot and makes the app show a banner
+# telling visitors their posts are temporary. Free instances also sleep after
+# ~15 minutes idle; the next visit takes about a minute to wake.
+#
+# For real listings, see "Hosting it online" in README.md: drop DEMO_SEED, move
+# to a paid instance, and mount a disk at /var/data with DATA_DIR and
+# UPLOAD_DIR pointing into it.
 services:
   - type: web
-    name: remarket-api
+    name: remarket-demo
     runtime: node
-    rootDir: server
-    buildCommand: npm install
-    startCommand: node index.js
+    plan: free
+    buildCommand: npm install --prefix client && npm run build --prefix client && npm install --prefix server
+    startCommand: node server/index.js
     healthCheckPath: /api/health
-    # SQLite and uploaded images need a persistent disk; without one they are
-    # wiped on every deploy.
-    disk:
-      name: remarket-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
-      - key: DATA_DIR
-        value: /var/data/db
-      - key: UPLOAD_DIR
-        value: /var/data/uploads
+      - key: SERVE_CLIENT
+        value: "true"
+      - key: DEMO_SEED
+        value: "true"
       - key: JWT_SECRET
         generateValue: true
-      - key: CLIENT_URL
-        value: https://remarket-client.onrender.com
-
-  - type: web
-    name: remarket-client
-    runtime: static
-    rootDir: client
-    buildCommand: npm install && npm run build
-    staticPublishPath: dist
-    # The client is a single-page app, so unknown paths must fall back to index.html.
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-    envVars:
-      - key: VITE_SERVER_URL
-        value: https://remarket-api.onrender.com

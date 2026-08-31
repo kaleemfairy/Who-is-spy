@@ -87,53 +87,66 @@ All responses are JSON. Authenticated calls send `Authorization: Bearer <token>`
 
 ## Hosting it online
 
-The API is a long-running Node process that writes to disk (SQLite + uploaded
-images), so it needs a host that gives you a **persistent disk**, not a
-serverless/edge platform. Vercel and Netlify can host the client, but not this
-server as written.
+The API is a long-running Node process that writes to disk — the SQLite file and
+uploaded photos — so it needs a host that runs a real server. Vercel and Netlify
+can host the client, but not this server as written.
 
-There are two shapes. Both are described by `render.yaml`, which Render picks up
-as a Blueprint — push the repo, then **New → Blueprint** and point it at this
-repo.
+### Free demo deployment
 
-**One service (simplest).** The API also serves the built client, so there is one
-URL, no CORS setup and no `VITE_SERVER_URL` to keep in sync:
+`render.yaml` is set up for this: **one** free Render service that builds the web
+app and serves it alongside the API, so there is a single URL and no CORS to
+configure. Push the repo, then in Render choose **New → Blueprint** and point it
+at this repo.
+
+Free instances have no persistent disk, so `DEMO_SEED=true` refills the sample
+content whenever the service boots with an empty database, and the app shows a
+banner telling visitors their posts are temporary. What that means in practice:
+
+- Anything anyone posts — listings, photos, messages, accounts — is **lost on the
+  next restart or deploy**. Good for showing the app; not for real listings.
+- Free instances sleep after ~15 minutes idle, so the first visit after a quiet
+  spell takes about a minute to wake, and that wake also resets the data.
+- Uploaded images disappear with the disk. Listings that referenced them fall
+  back to category artwork rather than showing broken images.
+
+### Real deployment
+
+Once you want listings to survive, edit `render.yaml`: drop `DEMO_SEED`, move the
+service off the free plan, and mount a disk.
 
 ```yaml
-buildCommand: cd ../client && npm install && npm run build && cd ../server && npm install
-startCommand: node index.js
-envVars:
-  - key: SERVE_CLIENT
-    value: "true"
+    plan: starter          # free instances cannot mount disks
+    disk:
+      name: remarket-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /var/data/db
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
 ```
 
-**Two services (what `render.yaml` ships with).** API as a web service, client as
-a free static site. Point them at each other: `CLIENT_URL` on the API is the
-client's URL (it drives CORS), and `VITE_SERVER_URL` on the client is the API's
-URL. `VITE_SERVER_URL` is read at **build** time, so changing it needs a rebuild,
-not just a restart.
+Splitting the client onto its own free static site also works — set `CLIENT_URL`
+on the API (it drives CORS) and `VITE_SERVER_URL` on the client. Note
+`VITE_SERVER_URL` is read at **build** time, so changing it needs a rebuild. Left
+unset, the client calls the origin it was served from, which is what the
+single-service setup above relies on.
 
-Either way:
+Whichever shape you pick:
 
-- **A disk is required.** `render.yaml` mounts one at `/var/data` with
-  `DATA_DIR=/var/data/db` and `UPLOAD_DIR=/var/data/uploads`. Without it, every
-  deploy wipes the database and all uploaded images. Render's free instances do
-  not support disks, so the API needs a paid instance; free instances also sleep
-  after ~15 minutes idle and take about a minute to wake.
 - **Set `JWT_SECRET`** to a long random string (`render.yaml` has Render generate
   one). Changing it later signs everyone out.
 - **Node 22.13+** is required for the built-in `node:sqlite`. `server/package.json`
   declares it in `engines`; set `NODE_VERSION` if your host ignores that.
-- **Seed once, if you want the demo data:** run `npm run seed` in the host's shell.
-  It wipes the database, so never run it against real data.
+- Run `npm run seed` by hand to reload demo data — it wipes the database first, so
+  never point it at real data.
 
-Other hosts that fit the same shape: Railway, Fly.io, or any small VPS
-(`git pull`, `npm install`, run it under systemd or PM2 behind nginx).
-
-The two things to change before real traffic: move uploads to S3/Cloudflare R2 so
-they are not tied to one disk, and — if you ever need more than one API instance —
-move `server/db.js` to Postgres, since SQLite on a mounted disk assumes a single
-writer.
+Other hosts that fit: Railway, Fly.io, or any small VPS. To run entirely free with
+real persistence, the API has to stop writing to local disk — move the database to
+a hosted Postgres and uploads to object storage such as S3 or Cloudflare R2.
+`server/db.js` is the only file that talks to the database, though its queries are
+synchronous today, so a Postgres move makes every route async.
 
 ## Native app
 
